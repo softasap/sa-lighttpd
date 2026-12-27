@@ -14,3 +14,8 @@ default_conf_properties:
       regexp: "^[#]?include \"/etc/lighttpd/sites-enabled/*",
       line: "include \"/etc/lighttpd/sites-enabled/*.conf\""
     }
+
+# role-owned default landing site (marker page used by the molecule
+# acceptance check); disable to keep the distro default docroot
+lighttpd_default_site: true
+lighttpd_default_site_docroot: /usr/local/share/lighttpd/default

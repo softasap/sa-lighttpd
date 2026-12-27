@@ -1,82 +1,91 @@
 ---
-- hosts: www
-  gather_facts: False
+- name: Provision box with lighttpd + php-fpm + acme.sh
+  hosts: www
+  gather_facts: false
 
   vars:
-    - root_dir: "{{ playbook_dir }}"
-    - shared_dir: "{{ playbook_dir }}/../shared"
-
+    - box_option_install_python3: true
+    - box_option_install_lighttpd: true
 
   pre_tasks:
-    - debug: msg="Pre tasks section"
+    - name: Pre tasks section
+      ansible.builtin.debug:
+        msg: "Pre tasks section"
 
-    - name: ANSIBLE PYTHON | install python 2
-      raw: test -e /usr/bin/python || (apt -qqy update && apt install -qy python-minimal)
-      become: yes
+    - name: ANSIBLE PYTHON | install python 3 fallback if needed
+      ansible.builtin.raw: test -e /usr/bin/python3 || (apt-get -qqy update && apt-get install -qy python3-minimal)
+      become: true
+      changed_when: false
 
-    - name:  UNPRIVILEGED USERS | Get acl dependency (ansible unprivileged user operations magic)
-      apt: pkg="acl"
-      become: yes
+    - name: UNPRIVILEGED USERS | Get acl dependency (ansible unprivileged user operations magic)
+      ansible.builtin.apt:
+        name: acl
+        update_cache: true
+        cache_valid_time: 86400
+      become: true
 
-    - name: gather facts
-      setup:
-
-#    - name: Include common pretasks
-#      include_tasks: "{{shared_dir}}/common_pretasks.yml"
-#      tags: always
-
+    - name: Gather facts
+      ansible.builtin.setup:
+      tags: always
 
   roles:
-     - {
-         role: "sa-lighttpd"
-       }
-     - {
-         role: "sa-php-fpm",
-         php_family: default, # 5.6 | 7.0 | hhvm |  default
-         php_fpm_group: "www-data",
-         option_install_xdebug: false,
-         tags: [update]
-       }
-     - {
-        role: "sa-acme-sh",
-        le_groups: ["www-data"]
-       }
-
+    - role: sa_lighttpd
+    - role: sa_php_fpm
+      php_family: default # 5.6 | 7.0 | hhvm | default
+      php_fpm_group: "www-data"
+      option_install_xdebug: false
+      tags: [update]
+    - role: sa_acme_sh
+      le_groups: ["www-data"]
 
   tasks:
-
-    - debug: msg="Tasks section"
+    - name: Tasks section
+      ansible.builtin.debug:
+        msg: "Tasks section"
 
     - name: Configure lighttpd for php (1/2)
-      command: lighty-enable-mod fastcgi
+      ansible.builtin.command: lighty-enable-mod fastcgi
       ignore_errors: true
       register: result
       changed_when: "result.rc == 2"
-      become: yes
+      become: true
 
     - name: Configure lighttpd for php (2/2)
-      template: src="templates/lighttpd-php-fpm.conf.j2" dest="/etc/lighttpd/conf-enabled/lighttpd-php-fpm.conf"
-      become: yes
+      ansible.builtin.template:
+        src: "templates/lighttpd-php-fpm.conf.j2"
+        dest: "/etc/lighttpd/conf-enabled/lighttpd-php-fpm.conf"
+      become: true
 
     - name: Create acme web challenges dir
-      file: path="/var/www/html/.well-known" state="directory" owner="le" group="www-data" mode="u=rwx,g=rwx,o=rx"
-      become: yes
+      ansible.builtin.file:
+        path: "/var/www/html/.well-known"
+        state: directory
+        owner: "le"
+        group: "www-data"
+        mode: "u=rwx,g=rwx,o=rx"
+      become: true
 
     - name: Restart lighttpd
-      service: name="lighttpd" state="restarted"
-      become: yes
+      ansible.builtin.service:
+        name: "lighttpd"
+        state: restarted
+      become: true
 
     - name: Generate certificates
-      command: acme.sh --issue -d somedomain.voronenko.net -w /var/www/html
+      ansible.builtin.command: acme.sh --issue -d somedomain.voronenko.net -w /var/www/html
       args:
         creates: /opt/letsencrypt/certs/somedomain.voronenko.net/fullchain.cer
-      become: yes
+      become: true
       become_user: le
 
     - name: Configure lighttpd for ssl
-      template: src="templates/lighttpd-letsencrypt.conf.j2" dest="/etc/lighttpd/conf-enabled/lighttpd-ssl.conf"
-      become: yes
+      ansible.builtin.template:
+        src: "templates/lighttpd-letsencrypt.conf.j2"
+        dest: "/etc/lighttpd/conf-enabled/lighttpd-ssl.conf"
+      become: true
 
-    - name: Restart lighttpd
-      service: name="lighttpd" state="restarted"
-      become: yes
+    - name: Restart lighttpd after ssl configuration
+      ansible.builtin.service:
+        name: "lighttpd"
+        state: restarted
+      become: true

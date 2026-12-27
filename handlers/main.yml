@@ -1,2 +1,10 @@
 ---
 # handlers file for sa-lighttpd
+- name: Lighttpd | Restart lighttpd
+  # skipped in containers (docker_test) — systemd may not be PID 1 there;
+  # escalates per-task like the rest of the role (play has no global become)
+  ansible.builtin.service:
+    name: lighttpd
+    state: restarted
+  become: true
+  when: docker_test is not defined
