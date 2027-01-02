@@ -1,0 +1,89 @@
+---
+# Verify playbook for the docker scenario (what CI runs).
+# docker_test skips the systemd service tasks, so the acceptance here
+# starts lighttpd as a plain userspace daemon inside the container
+# (userspace only — no kernel interaction), serves a real request and
+# shuts it down. No systemd-dependent asserts.
+- name: Verify lighttpd installation (docker)
+  hosts: all
+  gather_facts: true
+  become: true
+  tasks:
+    - name: Verify | Display role under test
+      ansible.builtin.debug:
+        var: role_under_test
+
+    - name: Verify | Collect package facts
+      ansible.builtin.package_facts:
+        manager: auto
+
+    - name: Verify | Assert lighttpd package present
+      ansible.builtin.assert:
+        that:
+          - "'lighttpd' in ansible_facts.packages"
+        fail_msg: "lighttpd package is not installed"
+        success_msg: "lighttpd package is installed"
+
+    - name: Verify | Stat lighttpd layout paths
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      register: lighttpd_layout
+      loop:
+        - /usr/sbin/lighttpd
+        - /etc/lighttpd/lighttpd.conf
+        - /etc/lighttpd/sites-enabled/default.conf
+      loop_control:
+        label: "{{ item }}"
+
+    - name: Verify | Assert lighttpd layout exists
+      ansible.builtin.assert:
+        that:
+          - item.stat.exists
+        fail_msg: "{{ item.item }} is missing"
+        success_msg: "{{ item.item }} exists"
+      loop: "{{ lighttpd_layout.results }}"
+
+    - name: Verify | Check lighttpd configuration validity
+      ansible.builtin.command: /usr/sbin/lighttpd -tt -f /etc/lighttpd/lighttpd.conf
+      changed_when: false
+
+    - name: Verify | Acceptance | Start lighttpd (userspace daemon)
+      # daemonizes by default; no systemd involved, no kernel interaction
+      ansible.builtin.shell: |
+        /usr/sbin/lighttpd -f /etc/lighttpd/lighttpd.conf
+        sleep 2
+      become: true
+      changed_when: true
+
+    - name: Verify | Acceptance | Request the default landing page
+      ansible.builtin.uri:
+        url: http://127.0.0.1/
+        return_content: true
+      become: true
+      register: lighttpd_http
+      retries: 5
+      delay: 3
+      until: lighttpd_http.status == 200
+
+    - name: Verify | Acceptance | Assert served content carries the role marker
+      ansible.builtin.assert:
+        that:
+          - "'sa-lighttpd default site' in lighttpd_http.content"
+        fail_msg: "served page does not carry the role landing-page marker"
+        success_msg: "lighttpd served the sa-lighttpd landing page (HTTP {{ lighttpd_http.status }})"
+
+    - name: Verify | Acceptance | Stop the userspace daemon
+      # -x: exact process-name match (a -f pattern matches this shell's own
+      # command line and SIGTERMs itself)
+      ansible.builtin.shell: pkill -x lighttpd || true
+      become: true
+      changed_when: true
+
+    - name: Verify | Report lighttpd version
+      ansible.builtin.command: /usr/sbin/lighttpd -v
+      changed_when: false
+      register: lighttpd_version_out
+
+    - name: Verify | Show lighttpd version
+      ansible.builtin.debug:
+        msg: "lighttpd reports {{ lighttpd_version_out.stdout_lines | first | trim }}"

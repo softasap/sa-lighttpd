@@ -1,103 +1,158 @@
 ---
-  - name: Lighttpd | dependencies
-    package:
-      name: libselinux-python
-      state: present
-    when: ansible_distribution in [ "CentOS", "RedHat" ] and ansible_python_version is version_compare('3','<')
-    become: yes
-    tags:
-      - lighttpd
+#  sa-lighttpd: lighttpd web server from the distro repositories
+#  (apt / EPEL 9 dnf / apk), config layout conf-enabled + sites-enabled,
+#  optional role-owned default landing site, restart via handler.
 
-  - name: Lighttpd | dependencies
-    package:
-      name: python3-libselinux
-      state: present
-    when: ansible_distribution in [ "CentOS", "RedHat" ] and ansible_python_version is version_compare('3','>=')
-    become: yes
-    tags:
-      - lighttpd
+- name: Lighttpd | Install selinux support (EL)
+  ansible.builtin.package:
+    name: python3-libselinux
+    state: present
+  when:
+    - ansible_os_family == "RedHat"
+  become: true
+  tags:
+    - lighttpd
 
-  - name: Lighttpd | Install package
-    package:
-      name: lighttpd
-      state: present
-    become: yes
-    tags:
-      - lighttpd
+- name: Lighttpd | Install package
+  ansible.builtin.package:
+    name: lighttpd
+    state: present
+  become: true
+  tags:
+    - lighttpd
 
-  - name: Lighttpd | Ensure config dirs
-    file: path="{{ item }}" state="directory"
-    with_items:
-      - /etc/lighttpd/conf-available
-      - /etc/lighttpd/conf-enabled
-      - /etc/lighttpd/sites-available
-      - /etc/lighttpd/sites-enabled
-      - /usr/local/share/lighttpd/
-    become: yes
-    tags:
-      - lighttpd
+- name: Lighttpd | Ensure config dirs
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - /etc/lighttpd/conf-available
+    - /etc/lighttpd/conf-enabled
+    - /etc/lighttpd/sites-available
+    - /etc/lighttpd/sites-enabled
+    - "{{ lighttpd_default_site_docroot }}"
+  become: true
+  tags:
+    - lighttpd
 
+- name: Lighttpd | Template conf snippets (EL)
+  # EL ships no conf-available snippets — provide the Debian-style set
+  ansible.builtin.template:
+    src: "templates/conf-available/{{ item }}"
+    dest: "/etc/lighttpd/conf-available/{{ item }}"
+    mode: "0644"
+  loop:
+    - 05-auth.conf
+    - 10-cml.conf
+    - 10-magnet.conf
+    - 10-rrdtool.conf
+    - 10-ssi.conf
+    - 10-status.conf
+    - 10-userdir.conf
+    - 10-cgi.conf
+    - 10-fastcgi.conf
+    - 10-proxy.conf
+    - 10-simple-vhost.conf
+    - 10-ssl.conf
+    - 10-trigger-b4-dl.conf
+    - 10-webdav.conf
+  when: ansible_os_family == "RedHat"
+  become: true
+  tags:
+    - lighttpd
 
-  # - name: Lighttpd | Ensure writeable dirs
-  #   file: path="{{ item }}" state="directory"
-  #   with_items:
-  #     - /var/log/lighttpd
-  #     - /var/cache/lighttpd/compress
-  #     - /var/cache/lighttpd/uploads
-  #   become: yes
-  #   tags:
-  #     - lighttpd
+- name: Lighttpd | Patch default settings /etc/lighttpd/lighttpd.conf
+  ansible.builtin.lineinfile:
+    dest: /etc/lighttpd/lighttpd.conf
+    regexp: "{{ item.regexp }}"
+    line: "{{ item.line }}"
+    insertafter: "{{ item.insertafter | default('EOF') }}"
+  loop: "{{ default_conf_properties | default([]) }}"
+  become: true
+  notify: Lighttpd | Restart lighttpd
+  tags:
+    - lighttpd
 
+- name: Lighttpd | Patch custom settings /etc/lighttpd/lighttpd.conf
+  ansible.builtin.lineinfile:
+    dest: /etc/lighttpd/lighttpd.conf
+    regexp: "{{ item.regexp }}"
+    line: "{{ item.line }}"
+    insertafter: "{{ item.insertafter | default('EOF') }}"
+  loop: "{{ custom_conf_properties | default([]) }}"
+  become: true
+  notify: Lighttpd | Restart lighttpd
+  tags:
+    - lighttpd
 
-  - block:
-      - name: Lighttpd | template conf snippets
-        template: src="templates/conf-available/{{ item }}" dest="/etc/lighttpd/conf-available"
-        with_items:
-          - 05-auth.conf
-          - 10-cml.conf
-          - 10-magnet.conf
-          - 10-rrdtool.conf
-          - 10-ssi.conf
-          - 10-status.conf
-          - 10-userdir.conf
-          - 10-cgi.conf
-          - 10-fastcgi.conf
-          - 10-proxy.conf
-          - 10-simple-vhost.conf
-          - 10-ssl.conf
-          - 10-trigger-b4-dl.conf
-          - 10-webdav.conf
-        become: yes
-        tags:
-          - lighttpd
+- name: Lighttpd | Check for active firewalld (EL)
+  # noqa: command-instead-of-module — a liveness probe, not a state change
+  ansible.builtin.command: systemctl is-active firewalld
+  register: lighttpd_firewalld_active
+  changed_when: false
+  failed_when: false
+  when: ansible_os_family == "RedHat"
+  tags:
+    - lighttpd
 
-    when: ansible_distribution in [ "CentOS", "RedHat" ]
+- name: Lighttpd | Open http port in firewalld (EL)
+  ansible.posix.firewalld:
+    port: 80/tcp
+    permanent: true
+    immediate: true
+    state: enabled
+  when:
+    - ansible_os_family == "RedHat"
+    - lighttpd_firewalld_active.rc is defined
+    - lighttpd_firewalld_active.rc == 0
+  become: true
+  tags:
+    - lighttpd
 
-  - name: Lighttpd | Patch default settings /etc/lighttpd/lighttpd.conf
-    lineinfile:
-       dest: /etc/lighttpd/lighttpd.conf
-       regexp: "{{ item.regexp }}"
-       line: "{{ item.line }}"
-       insertafter: "{{ item.insertafter | default('EOF') }}"
-    with_items: "{{ default_conf_properties | default([]) }}"
-    become: yes
-    tags:
-      - lighttpd
+- name: Lighttpd | Deploy default landing page
+  ansible.builtin.copy:
+    dest: "{{ lighttpd_default_site_docroot }}/index.html"
+    content: |
+      <!DOCTYPE html>
+      <html><head><title>lighttpd</title></head>
+      <body><h1>sa-lighttpd default site</h1>
+      <p>lighttpd is installed and serving via the sa-lighttpd role.</p>
+      </body></html>
+    owner: root
+    group: root
+    mode: "0644"
+  when: lighttpd_default_site | bool
+  become: true
+  notify: Lighttpd | Restart lighttpd
+  tags:
+    - lighttpd
 
-  - name: Lighttpd | Patch custom settings /etc/lighttpd/lighttpd.conf
-    lineinfile:
-      dest: /etc/lighttpd/lighttpd.conf
-      regexp: "{{ item.regexp }}"
-      line: "{{ item.line }}"
-      insertafter: "{{ item.insertafter | default('EOF') }}"
-    with_items: "{{ custom_conf_properties | default([]) }}"
-    become: yes
-    tags:
-      - lighttpd
+- name: Lighttpd | Deploy default site config
+  # loaded last via the sites-enabled include the role adds to lighttpd.conf;
+  # overrides the distro document-root with the role-owned landing page
+  ansible.builtin.template:
+    src: templates/default-site.conf.j2
+    dest: /etc/lighttpd/sites-enabled/default.conf
+    owner: root
+    group: root
+    mode: "0644"
+  when: lighttpd_default_site | bool
+  become: true
+  notify: Lighttpd | Restart lighttpd
+  tags:
+    - lighttpd
 
-  - name: Lighttpd | Restart service
-    service: name="lighttpd" state="restarted" enabled="yes"
-    become: yes
-    when: docker_test is not defined
-    tags:
-      - lighttpd
+- name: Lighttpd | Ensure service is started and enabled
+  ansible.builtin.service:
+    name: lighttpd
+    state: started
+    enabled: true
+  retries: 3
+  delay: 10
+  register: lighttpd_service
+  until: lighttpd_service is not failed
+  when: docker_test is not defined
+  become: true
+  tags:
+    - lighttpd

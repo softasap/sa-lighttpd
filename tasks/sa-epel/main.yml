@@ -1,3 +1,4 @@
 ---
 # tasks file for sa-epel
-  - include_tasks: tasks_epel.yml
+- name: EPEL | Include epel installation tasks
+  ansible.builtin.include_tasks: tasks_epel.yml

@@ -1,0 +1,104 @@
+---
+# Verify playbook for the default (libvirt) scenario.
+# lighttpd is a web server — acceptance proves a REAL request is served:
+# config validity, service running/enabled (systemd platforms), and a
+# loopback HTTP request returning 200 with the role's landing-page marker.
+# Alpine (openrc) skips the systemd service asserts; its daemon was started
+# by the role's install task.
+- name: Verify lighttpd installation
+  hosts: all
+  gather_facts: true
+  become: true
+  tasks:
+    - name: Verify | Display role under test
+      ansible.builtin.debug:
+        var: role_under_test
+
+    - name: Verify | Collect package facts
+      ansible.builtin.package_facts:
+        manager: auto
+
+    - name: Verify | Collect service facts (systemd platforms)
+      # service_facts crashes on openrc (alpine) — systemd hosts only
+      ansible.builtin.service_facts:
+      when: ansible_service_mgr == 'systemd'
+
+    - name: Verify | Assert lighttpd package present
+      ansible.builtin.assert:
+        that:
+          - "'lighttpd' in ansible_facts.packages"
+        fail_msg: "lighttpd package is not installed"
+        success_msg: "lighttpd package is installed"
+
+    - name: Verify | Stat lighttpd layout paths
+      # NOTE: the docroot literal mirrors defaults/main.yml
+      # lighttpd_default_site_docroot; verify plays do not see role defaults,
+      # and task-level vars are not in scope for loop templating
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      register: lighttpd_layout
+      loop:
+        - /usr/sbin/lighttpd
+        - /etc/lighttpd/lighttpd.conf
+        - /etc/lighttpd/sites-enabled/default.conf
+        - /usr/local/share/lighttpd/default/index.html
+      loop_control:
+        label: "{{ item }}"
+
+    - name: Verify | Assert lighttpd layout exists
+      ansible.builtin.assert:
+        that:
+          - item.stat.exists
+        fail_msg: "{{ item.item }} is missing"
+        success_msg: "{{ item.item }} exists"
+      loop: "{{ lighttpd_layout.results }}"
+      vars:
+        lighttpd_default_site_docroot: /usr/local/share/lighttpd/default
+
+    - name: Verify | Check lighttpd configuration validity
+      # -tt tests the config file AND referenced dirs; absolute binary path
+      ansible.builtin.command: /usr/sbin/lighttpd -tt -f /etc/lighttpd/lighttpd.conf
+      changed_when: false
+
+    - name: Verify | Assert lighttpd service is running and enabled (systemd)
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.services['lighttpd.service'].state == 'running'
+          - ansible_facts.services['lighttpd.service'].status == 'enabled'
+        fail_msg: "lighttpd service is not running/enabled"
+        success_msg: "lighttpd service is running and enabled"
+      when:
+        - ansible_service_mgr == 'systemd'
+        - ansible_facts.services['lighttpd.service'] is defined
+
+    - name: Verify | Acceptance | Request the default landing page
+      # the real acceptance: a served HTTP request carrying the role's
+      # landing-page marker proves lighttpd is up and answering
+      ansible.builtin.uri:
+        url: http://127.0.0.1/
+        return_content: true
+      become: true
+      register: lighttpd_http
+      retries: 5
+      delay: 5
+      until: lighttpd_http.status == 200
+
+    - name: Verify | Acceptance | Assert served content carries the role marker
+      ansible.builtin.assert:
+        that:
+          - "'sa-lighttpd default site' in lighttpd_http.content"
+        fail_msg: "served page does not carry the role landing-page marker"
+        success_msg: "lighttpd served the sa-lighttpd landing page (HTTP {{ lighttpd_http.status }})"
+
+    - name: Verify | Report lighttpd version
+      ansible.builtin.command: /usr/sbin/lighttpd -v
+      changed_when: false
+      register: lighttpd_version_out
+
+    - name: Verify | Show lighttpd version
+      ansible.builtin.debug:
+        msg: "lighttpd reports {{ lighttpd_version_out.stdout_lines | first | trim }}"
+
+    # NOTE: run privileged checks with become (already set on this play)
+    # and use absolute binary paths — the vagrant user's PATH may not
+    # include sbin directories.

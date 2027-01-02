@@ -1,9 +1,6 @@
 - src: softasap.sa-lighttpd
-  name: sa-lighttpd
+  name: sa_lighttpd
 - src: softasap.sa-acme-sh
-  name: sa-acme-sh
+  name: sa_acme_sh
 - src: softasap.sa-php-fpm
-  name: sa-php-fpm
-- src: softasap.sa-include
-  name: sa-include
-
+  name: sa_php_fpm

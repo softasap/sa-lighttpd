@@ -1,8 +1,16 @@
 sa-lighttpd
 ===========
 
-[![Build Status](https://travis-ci.com/softasap/sa-lighttpd.svg?branch=master)](https://travis-ci.com/softasap/sa-lighttpd)
+[![Build Status](https://github.com/softasap/sa-lighttpd/workflows/CI/badge.svg?event=push)](https://github.com/softasap/sa-lighttpd/actions?query=workflow%3ACI)
 
+Installs the [lighttpd](https://www.lighttpd.net/) web server from the
+distro repositories (apt on Debian/Ubuntu, EPEL 9 on EL, apk on Alpine),
+prepares the `conf-enabled` / `sites-enabled` layout (loading both from
+`lighttpd.conf`, mirroring the `sa-nginx` role approach) and serves a
+role-owned default landing page.
+
+Supported platforms: Ubuntu (jammy, noble), Debian (bookworm, trixie),
+Rocky Linux 9 (lighttpd from EPEL 9), Alpine 3.19+ (community repo).
 
 Example of usage:
 
@@ -34,11 +42,20 @@ vars:
 
 ```
 
+Role variables (defaults, see `defaults/main.yml`):
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `default_conf_properties` | (see defaults) | lineinfile patches applied to `/etc/lighttpd/lighttpd.conf` (enable conf-enabled/sites-enabled includes) |
+| `custom_conf_properties` | `[]` | your additional lineinfile patches, same format |
+| `lighttpd_default_site` | `true` | deploy the role-owned landing page (marker content used by the molecule acceptance check) |
+| `lighttpd_default_site_docroot` | `/usr/local/share/lighttpd/default` | document-root of the role-owned default site |
+
 Config approaches
 -----------------
 
 By default, config templated is done for compability with `sa-nginx` role approaches.
-This means: default global config file, adjusted by: loads snippets from 
+This means: default global config file, adjusted by: loads snippets from
 `conf-enabled` and `sites-enabled` ; You can have some easy to pick snippets in `conf-available` and `sites-available`
 folders.
 
@@ -52,10 +69,9 @@ include "/etc/lighttpd/sites-enabled/*.conf"
 
 ```
 
-
 But finally, it is up to you how you configure web server finally. You can have
 
-ascetic one   
+ascetic one
 
 ```conf
 server.modules = (
@@ -149,13 +165,13 @@ activate ssl
 ```conf
 
 ##################### enable this block to make SSL available _only_ #####################
-ssl.engine = "enable" 
+ssl.engine = "enable"
 ssl.pemfile = "/etc/lighttpd/server.pem"
 ##########################################
 ##################### enable this block to make SSL available next to http #####################
 #$SERVER["socket"] == ":443" {
-#     ssl.engine                  = "enable" 
-#     ssl.pemfile                 = "/etc/lighttpd/server.pem" 
+#     ssl.engine                  = "enable"
+#     ssl.pemfile                 = "/etc/lighttpd/server.pem"
 # }
 ##########################################
 
@@ -204,7 +220,7 @@ server.modules = (
 setenv.add-response-header = ( "X-UA-Compatible" => "IE=edge" )
 
 # File uploads
-# Make sure this folder exists and is writable to server.username
+# Make sure this folder exists and writable to server.username
 server.upload-dirs = ( "/tmp/lighttpd/uploads" )
 
 # Where to send error-messages to
@@ -214,7 +230,7 @@ server.errorlog = "/var/log/lighttpd/error.log"
 accesslog.filename = "/var/log/lighttpd/access.log"
 
 # Compression
-# Make sure this folder exists and is writable to server.username
+# Make sure this folder exists and writable to server.username
 compress.cache-dir = "/tmp/lighttpd/compress/"
 compress.filetype = (
     "application/atom+xml",
@@ -271,18 +287,18 @@ mimetype.assign = (
     ".atom"          =>  "application/atom+xml",
     ".geojson"       =>  "application/vnd.geo+json",
     ".json"          =>  "application/json",
-    ".jsonld"        =>  "application/ld+json",
+    ".jsonld"        =>  "application/xml",
     ".map"           =>  "application/json",
     ".rdf"           =>  "application/xml",
-    ".rss"           =>  "application/rss+xml",
-    ".topojson"      =>  "application/json",
+    ".rss"           =>  "application/xml",
+    ".topojson"      =>  "application/xml",
     ".xml"           =>  "application/xml",
 
 
   # JavaScript
 
     # Normalize to standard type.
-    # https://tools.ietf.org/html/rfc4329#section-7.2
+    # https://tools.ietf.org/html/rfc4329.html
 
     ".js"            =>  "application/javascript",
 
@@ -306,12 +322,10 @@ mimetype.assign = (
     ".gif"           =>  "image/gif",
     ".jpeg"          =>  "image/jpeg",
     ".jpg"           =>  "image/jpeg",
-    ".m4a"           =>  "audio/mp4",
-    ".m4v"           =>  "video/mp4",
-    ".mov"           =>  "video/quicktime",
+    ".m4a"           =>  "audio/mpeg",
     ".mp3"           =>  "audio/mpeg",
     ".mp4"           =>  "video/mp4",
-    ".mpeg"          =>  "video/mpeg",
+    ".mpeg"           =>  "video/mpeg",
     ".mpg"           =>  "video/mpeg",
     ".oga"           =>  "audio/ogg",
     ".ogg"           =>  "audio/ogg",
@@ -324,14 +338,16 @@ mimetype.assign = (
     ".wax"           =>  "audio/x-ms-wax",
     ".webm"          =>  "video/webm",
     ".webp"          =>  "image/webp",
-    ".wma"           =>  "audio/x-ms-wma",
+    ".wma"           =>  "audio/x-ms-wmv",
     ".wmv"           =>  "video/x-ms-wmv",
-    ".xbm"           =>  "image/x-xbitmap",
+    ".xbm"          =>  "image/x-xbitmap",
+    ".xwd"           =>  "image/x-xwindowdump",
+    ".zip"           =>  "application/zip",
 
 
-    # Serving `.ico` image files with a different media type
-    # prevents Internet Explorer from displaying then as images:
-    # https://github.com/h5bp/html5-boilerplate/commit/37b5fec090d00f38de64b591bcddcb205aadf8ee
+  # Serving `.ico` image files with a different media type
+  # prevents Internet Explorer from displaying then as images:
+  # https://github.com/h5bp/html5-boilerplate/commit/37b5fec090d00f38de64b591bcddcb205aadf8ee
 
     ".cur"           =>  "image/x-icon",
     ".ico"           =>  "image/x-icon",
@@ -345,15 +361,10 @@ mimetype.assign = (
 
     # Browsers usually ignore the font media types and simply sniff
     # the bytes to figure out the font type.
-    # https://mimesniff.spec.whatwg.org/#matching-a-font-type-pattern
-    #
-    # However, Blink and WebKit based browsers will show a warning
-    # in the console if the following font types are served with any
-    # other media types.
 
     ".otf"           =>  "font/opentype",
-    ".ttc"           =>  "application/x-font-ttf",
-    ".ttf"           =>  "application/x-font-ttf",
+    ".ttc"           =>  "application/x-font-ttc",
+    ".ttf"           =>  "font/truetype",
 
 
   # Other
@@ -387,9 +398,9 @@ mimetype.assign = (
     ".torrent"      =>  "application/x-bittorrent",
     ".txt"          =>  "text/plain",
     ".vcard"        =>  "text/vcard",
-    ".vcf"          =>  "text/vcard",
+    ".vcf"          =>  "text/x-vcard",
     ".vtt"          =>  "text/vtt",
-    ".xloc"         =>  "text/vnd.rim.location.xloc",
+    ".xloc"         =>  "text/x-location",
     ".xpi"          =>  "application/x-xpinstall",
     ".xpm"          =>  "image/x-xpixmap",
     ".xwd"          =>  "image/x-xwindowdump",
@@ -453,10 +464,6 @@ $HTTP["url"] =~ ".js" {
 
 # Manifest files
 $HTTP["url"] =~ ".(appcache|manifest|webapp)" {
-    expire.url = ( "" => "access plus 0 seconds" )
-}
-
-$HTTP["url"] =~ ".webmanifest" {
     expire.url = ( "" => "access plus 1 week" )
 }
 
@@ -481,6 +488,33 @@ expire.url = ( "" => "access plus 1 months" )
 ```
 
 
+Testing (molecule)
+------------------
+
+Tests run through the repo Poetry environment (molecule 25.1.0, ansible 2.18.x):
+
+```
+poetry install
+make molecule-libvirt    # full cycle: ubuntu2404, debian13, rocky9, alpine319 (KVM/libvirt)
+make molecule-docker     # full cycle: geerlingguy ubuntu2404 + ubuntu2604 containers
+```
+
+Acceptance in both scenarios proves a served request: `lighttpd -tt` config
+validity, service running/enabled (systemd platforms; openrc daemon started
+by the role on Alpine) and a loopback HTTP request returning HTTP 200 with
+the `sa-lighttpd default site` marker page. The docker scenario runs the
+daemon as a plain userspace process inside the container (no systemd, no
+kernel interaction) for the same served-request check.
+
+CI/CD
+-----
+
+`.github/workflows/ci.yml` lints (yamllint + ansible-lint, via the Poetry env)
+and runs the docker molecule scenario on pushes to master/develop and PRs.
+`.github/workflows/release.yml` imports the role into Ansible Galaxy on
+version tags — it needs the `GALAXY_API_KEY` repository secret
+(sync with `make galaxy-secret`).
+
 Usage with ansible galaxy workflow
 ----------------------------------
 
@@ -491,7 +525,8 @@ If you installed the `sa-lighttpd` role using the command
    ansible-galaxy install softasap.sa-lighttpd
 `
 
-the role will be available in the folder `library/softasap.sa-lighttpd`
+the role will be available in the folder `roles/softasap.sa_lighttpd`
+(with older galaxy clients: `library/softasap.sa_lighttpd`).
 Please adjust the path accordingly.
 
 ```YAML
@@ -513,8 +548,8 @@ Scope that additionally processed on centos systems
 Folders under control
 
 ```
-/var/log/lighttpd 
-/var/run/lighttpd 
+/var/log/lighttpd
+/var/run/lighttpd
 /var/cache/lighttpd
 
 
@@ -572,4 +607,4 @@ Join gitter discussion channel at [Gitter](https://gitter.im/softasap)
 
 Discover other roles at  http://www.softasap.com/roles/registry_generated.html
 
-visit our blog at http://www.softasap.com/blog/archive.html 
+visit our blog at http://www.softasap.com/blog/archive.html

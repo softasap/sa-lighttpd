@@ -1,6 +1,8 @@
 ---
 # tasks file for sa-lighttpd
-  - include_tasks: sa-epel/main.yml
-    when: ansible_distribution in [ "CentOS", "RedHat" ]
+- name: Lighttpd | Include EPEL setup (EL 9)
+  ansible.builtin.include_tasks: sa-epel/main.yml
+  when: ansible_os_family == "RedHat"
 
-  - include_tasks: tasks_lighttpd.yml
+- name: Lighttpd | Include lighttpd installation tasks
+  ansible.builtin.include_tasks: tasks_lighttpd.yml

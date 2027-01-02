@@ -1,0 +1,18 @@
+# role-owned default landing site (loaded last via sites-enabled include).
+# lighttpd rejects a second global assignment of server.document-root
+# ("Duplicate config variable"), so the override lives inside a catch-all
+# host conditional that matches every request (including empty Host).
+$HTTP["host"] =~ ".*" {
+	server.document-root = "{{ lighttpd_default_site_docroot }}"
+
+	index-file.names = ( "index.html" )
+
+	server.dir-listing = "disable"
+}
+
+{% if ansible_os_family == 'RedHat' %}
+# EPEL lighttpd binds [::]:80 with v6only semantics — IPv4 loopback needs
+# its own socket (Debian/Ubuntu tolerate the same block; alpine already
+# binds 0.0.0.0 and must not get a duplicate)
+$SERVER["socket"] == "0.0.0.0:80" { }
+{% endif %}
